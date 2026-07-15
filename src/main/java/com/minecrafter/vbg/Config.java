@@ -46,8 +46,8 @@ public class Config {
             .define("debugMode", false);
 
     public static final ModConfigSpec.EnumValue<CompatibilityMode> COMPATIBILITY_MODE = BUILDER
-            .comment("AUTO enables STANDARD mode unless a known scheduler-replacement mod is present.")
-            .defineEnum("compatibilityMode", CompatibilityMode.AUTO);
+            .comment("AUTO currently resolves to STANDARD; use DISABLED to force VBG off. If you have issues try switching to STRICT")
+            .defineEnum("compatibilityMode", CompatibilityMode.STANDARD);
 
     static final ModConfigSpec SPEC = BUILDER.build();
 

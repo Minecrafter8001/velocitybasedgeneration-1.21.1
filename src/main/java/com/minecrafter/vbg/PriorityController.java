@@ -22,7 +22,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.border.WorldBorder;
-import net.neoforged.fml.ModList;
 
 public final class PriorityController {
     private static final double EPSILON = 0.0001D;
@@ -56,12 +55,6 @@ public final class PriorityController {
     }
 
     public void onServerTick(MinecraftServer server) {
-        CompatibilityMode resolvedMode = this.getResolvedMode();
-        if (resolvedMode == CompatibilityMode.DISABLED) {
-            this.clearInfluences(server);
-            return;
-        }
-
         if (server.getTickCount() % Config.RECOMPUTE_INTERVAL_TICKS.get() != 0) {
             return;
         }
@@ -71,10 +64,6 @@ public final class PriorityController {
 
     public void recomputeNow(MinecraftServer server) {
         CompatibilityMode resolvedMode = this.getResolvedMode();
-        if (resolvedMode == CompatibilityMode.DISABLED) {
-            this.clearInfluences(server);
-            return;
-        }
 
         for (ServerLevel level : server.getAllLevels()) {
             Long2DoubleOpenHashMap newInfluence = this.computeInfluenceMap(level);
@@ -130,33 +119,7 @@ public final class PriorityController {
     }
 
     public CompatibilityMode getResolvedMode() {
-        CompatibilityMode configuredMode = Config.COMPATIBILITY_MODE.get();
-        if (configuredMode != CompatibilityMode.AUTO) {
-            return configuredMode;
-        }
-
-        if (ModList.get().isLoaded("c2me")) {
-            return CompatibilityMode.DISABLED;
-        }
-
-        return CompatibilityMode.STANDARD;
-    }
-
-    private void clearInfluences(MinecraftServer server) {
-        if (this.influenceByDimension.isEmpty() && this.activeTicketsByDimension.isEmpty()) {
-            return;
-        }
-
-        for (ServerLevel level : server.getAllLevels()) {
-            this.influenceByDimension.remove(level.dimension());
-            LongSet activeTickets = this.activeTicketsByDimension.remove(level.dimension());
-            if (activeTickets != null && !activeTickets.isEmpty()) {
-                LongIterator iterator = activeTickets.iterator();
-                while (iterator.hasNext()) {
-                    this.removeForwardTicket(level.getChunkSource(), iterator.nextLong());
-                }
-            }
-        }
+        return Config.COMPATIBILITY_MODE.get();
     }
 
     private void syncForwardTickets(ServerLevel level, LongSet newTickets, CompatibilityMode resolvedMode) {
