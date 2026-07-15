@@ -16,6 +16,5 @@ public class VelocityBasedgeneration {
 
     public VelocityBasedgeneration(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
-        modEventBus.addListener(CompatibilityBootstrap::onCommonSetup);
     }
 }
