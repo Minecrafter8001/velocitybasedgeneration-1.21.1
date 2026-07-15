@@ -33,6 +33,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         PriorityController.get().onServerTick(event.getServer());
+        VbgDebugWatchers.get().onServerTick(event.getServer());
     }
 
     @SubscribeEvent
