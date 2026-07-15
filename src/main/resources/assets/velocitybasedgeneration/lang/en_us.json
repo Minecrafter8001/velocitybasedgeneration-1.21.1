@@ -1,0 +1,13 @@
+{
+  "itemGroup.velocitybasedgeneration": "Example Mod Tab",
+  "block.velocitybasedgeneration.example_block": "Example Block",
+  "item.velocitybasedgeneration.example_item": "Example Item",
+
+  "velocitybasedgeneration.configuration.title": "Velocity-Based generation Configs",
+  "velocitybasedgeneration.configuration.section.velocitybasedgeneration.common.toml": "Velocity-Based generation Configs",
+  "velocitybasedgeneration.configuration.section.velocitybasedgeneration.common.toml.title": "Velocity-Based generation Configs",
+  "velocitybasedgeneration.configuration.items": "Item List",
+  "velocitybasedgeneration.configuration.logDirtBlock": "Log Dirt Block",
+  "velocitybasedgeneration.configuration.magicNumberIntroduction": "Magic Number Text",
+  "velocitybasedgeneration.configuration.magicNumber": "Magic Number"
+}
