@@ -2,7 +2,11 @@
   "required": true,
   "package": "com.minecrafter.vbg.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": [],
+  "mixins": [
+    "ChunkMapMixin",
+    "ChunkTaskPriorityQueueAccessor",
+    "ChunkTaskPriorityQueueSorterMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   },
