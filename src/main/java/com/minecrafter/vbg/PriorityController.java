@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -65,11 +66,67 @@ public final class PriorityController {
             return;
         }
 
+        this.recomputeNow(server);
+    }
+
+    public void recomputeNow(MinecraftServer server) {
+        CompatibilityMode resolvedMode = this.getResolvedMode();
+        if (resolvedMode == CompatibilityMode.DISABLED) {
+            this.clearInfluences(server);
+            return;
+        }
+
         for (ServerLevel level : server.getAllLevels()) {
             Long2DoubleOpenHashMap newInfluence = this.computeInfluenceMap(level);
             this.influenceByDimension.put(level.dimension(), newInfluence);
             this.syncForwardTickets(level, this.toTicketChunks(newInfluence), resolvedMode);
         }
+    }
+
+    public int getTrackedPlayerCount() {
+        return this.motionStates.size();
+    }
+
+    public List<DimensionDebugInfo> getDimensionDebugInfo(MinecraftServer server) {
+        List<DimensionDebugInfo> info = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            ResourceKey<Level> dimension = level.dimension();
+            Long2DoubleOpenHashMap influenceMap = this.influenceByDimension.get(dimension);
+            LongSet activeTickets = this.activeTicketsByDimension.get(dimension);
+            int influenceCount = influenceMap == null ? 0 : influenceMap.size();
+            int activeTicketCount = activeTickets == null ? 0 : activeTickets.size();
+            info.add(new DimensionDebugInfo(dimension.location().toString(), influenceCount, activeTicketCount));
+        }
+
+        return info;
+    }
+
+    public PlayerDebugInfo getPlayerDebugInfo(ServerPlayer player) {
+        PlayerMotionState state = this.motionStates.get(player.getUUID());
+        if (state == null) {
+            return new PlayerDebugInfo(false, false, 0.0D, 0.0D, 0.0D);
+        }
+
+        double emaX = state.emaX();
+        double emaZ = state.emaZ();
+        double speed = Math.sqrt(emaX * emaX + emaZ * emaZ);
+        return new PlayerDebugInfo(true, state.isReady(), emaX, emaZ, speed);
+    }
+
+    public List<ChunkDebugInfo> getTopInfluenceChunks(ResourceKey<Level> dimension, int limit) {
+        Long2DoubleOpenHashMap influenceMap = this.influenceByDimension.get(dimension);
+        if (influenceMap == null || influenceMap.isEmpty()) {
+            return List.of();
+        }
+
+        return influenceMap.keySet().longStream()
+                .mapToObj(chunkPosLong -> {
+                    ChunkPos chunkPos = new ChunkPos(chunkPosLong);
+                    return new ChunkDebugInfo(chunkPos.x, chunkPos.z, influenceMap.get(chunkPosLong));
+                })
+                .sorted(Comparator.comparingDouble(ChunkDebugInfo::score).reversed())
+                .limit(Math.max(0, limit))
+                .collect(Collectors.toList());
     }
 
     public CompatibilityMode getResolvedMode() {
@@ -234,5 +291,14 @@ public final class PriorityController {
     }
 
     private record CandidateChunk(long chunkPos, double score) {
+    }
+
+    public record DimensionDebugInfo(String dimensionId, int influenceChunks, int activeTickets) {
+    }
+
+    public record PlayerDebugInfo(boolean tracked, boolean ready, double emaX, double emaZ, double speed) {
+    }
+
+    public record ChunkDebugInfo(int chunkX, int chunkZ, double score) {
     }
 }
