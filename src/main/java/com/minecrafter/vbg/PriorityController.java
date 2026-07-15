@@ -13,8 +13,10 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -23,10 +25,12 @@ import net.neoforged.fml.ModList;
 
 public final class PriorityController {
     private static final double EPSILON = 0.0001D;
+    private static final TicketType<ChunkPos> FORWARD_TICKET = TicketType.create("vbg_forward", Comparator.comparingLong(ChunkPos::toLong));
     private static final PriorityController INSTANCE = new PriorityController();
 
     private final Map<UUID, PlayerMotionState> motionStates = new HashMap<>();
     private final Map<ResourceKey<Level>, Long2DoubleOpenHashMap> influenceByDimension = new HashMap<>();
+    private final Map<ResourceKey<Level>, LongSet> activeTicketsByDimension = new HashMap<>();
 
     private PriorityController() {
     }
@@ -51,7 +55,8 @@ public final class PriorityController {
     }
 
     public void onServerTick(MinecraftServer server) {
-        if (this.getResolvedMode() == CompatibilityMode.DISABLED) {
+        CompatibilityMode resolvedMode = this.getResolvedMode();
+        if (resolvedMode == CompatibilityMode.DISABLED) {
             this.clearInfluences(server);
             return;
         }
@@ -61,13 +66,9 @@ public final class PriorityController {
         }
 
         for (ServerLevel level : server.getAllLevels()) {
-            Long2DoubleOpenHashMap oldInfluence = this.influenceByDimension.get(level.dimension());
             Long2DoubleOpenHashMap newInfluence = this.computeInfluenceMap(level);
-            LongSet changedChunks = this.diff(oldInfluence, newInfluence);
             this.influenceByDimension.put(level.dimension(), newInfluence);
-            if (!changedChunks.isEmpty()) {
-                QueuePriorityHooks.refreshQueuedChunks(level, changedChunks);
-            }
+            this.syncForwardTickets(level, this.toTicketChunks(newInfluence), resolvedMode);
         }
     }
 
@@ -84,27 +85,61 @@ public final class PriorityController {
         return CompatibilityMode.STANDARD;
     }
 
-    public double getInfluence(ServerLevel level, long chunkPos) {
-        Long2DoubleOpenHashMap influenceMap = this.influenceByDimension.get(level.dimension());
-        if (influenceMap == null) {
-            return 0.0D;
-        }
-
-        return influenceMap.get(chunkPos);
-    }
-
     private void clearInfluences(MinecraftServer server) {
-        if (this.influenceByDimension.isEmpty()) {
+        if (this.influenceByDimension.isEmpty() && this.activeTicketsByDimension.isEmpty()) {
             return;
         }
 
         for (ServerLevel level : server.getAllLevels()) {
-            Long2DoubleOpenHashMap oldInfluence = this.influenceByDimension.remove(level.dimension());
-            if (oldInfluence != null && !oldInfluence.isEmpty()) {
-                LongSet changedChunks = new LongOpenHashSet(oldInfluence.keySet());
-                QueuePriorityHooks.refreshQueuedChunks(level, changedChunks);
+            this.influenceByDimension.remove(level.dimension());
+            LongSet activeTickets = this.activeTicketsByDimension.remove(level.dimension());
+            if (activeTickets != null && !activeTickets.isEmpty()) {
+                LongIterator iterator = activeTickets.iterator();
+                while (iterator.hasNext()) {
+                    this.removeForwardTicket(level.getChunkSource(), iterator.nextLong());
+                }
             }
         }
+    }
+
+    private void syncForwardTickets(ServerLevel level, LongSet newTickets, CompatibilityMode resolvedMode) {
+        LongSet oldTickets = this.activeTicketsByDimension.get(level.dimension());
+        ServerChunkCache chunkSource = level.getChunkSource();
+        if (oldTickets != null) {
+            LongIterator iterator = oldTickets.iterator();
+            while (iterator.hasNext()) {
+                long chunkPos = iterator.nextLong();
+                if (!newTickets.contains(chunkPos)) {
+                    this.removeForwardTicket(chunkSource, chunkPos);
+                }
+            }
+        }
+
+        LongIterator iterator = newTickets.iterator();
+        while (iterator.hasNext()) {
+            long chunkPos = iterator.nextLong();
+            if (oldTickets == null || !oldTickets.contains(chunkPos)) {
+                this.addForwardTicket(chunkSource, chunkPos, resolvedMode);
+            }
+        }
+
+        this.activeTicketsByDimension.put(level.dimension(), new LongOpenHashSet(newTickets));
+    }
+
+    private LongSet toTicketChunks(Long2DoubleOpenHashMap influenceMap) {
+        return new LongOpenHashSet(influenceMap.keySet());
+    }
+
+    private void addForwardTicket(ServerChunkCache chunkSource, long chunkPosLong, CompatibilityMode resolvedMode) {
+        ChunkPos chunkPos = new ChunkPos(chunkPosLong);
+        int radius = resolvedMode == CompatibilityMode.STRICT ? 0 : 1;
+        chunkSource.addRegionTicket(FORWARD_TICKET, chunkPos, radius, chunkPos);
+    }
+
+    private void removeForwardTicket(ServerChunkCache chunkSource, long chunkPosLong) {
+        ChunkPos chunkPos = new ChunkPos(chunkPosLong);
+        chunkSource.removeRegionTicket(FORWARD_TICKET, chunkPos, 0, chunkPos);
+        chunkSource.removeRegionTicket(FORWARD_TICKET, chunkPos, 1, chunkPos);
     }
 
     private Long2DoubleOpenHashMap computeInfluenceMap(ServerLevel level) {
@@ -187,29 +222,6 @@ public final class PriorityController {
         }
 
         return influenceMap;
-    }
-
-    private LongSet diff(Long2DoubleOpenHashMap oldInfluence, Long2DoubleOpenHashMap newInfluence) {
-        LongOpenHashSet changedChunks = new LongOpenHashSet();
-        if (oldInfluence != null) {
-            LongIterator iterator = oldInfluence.keySet().iterator();
-            while (iterator.hasNext()) {
-                long chunkPos = iterator.nextLong();
-                if (Math.abs(oldInfluence.get(chunkPos) - newInfluence.get(chunkPos)) > EPSILON) {
-                    changedChunks.add(chunkPos);
-                }
-            }
-        }
-
-        LongIterator iterator = newInfluence.keySet().iterator();
-        while (iterator.hasNext()) {
-            long chunkPos = iterator.nextLong();
-            if (oldInfluence == null || Math.abs(oldInfluence.get(chunkPos) - newInfluence.get(chunkPos)) > EPSILON) {
-                changedChunks.add(chunkPos);
-            }
-        }
-
-        return changedChunks;
     }
 
     private static double smoothstep(double edge0, double edge1, double value) {
